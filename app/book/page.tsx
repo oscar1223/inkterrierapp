@@ -59,6 +59,7 @@ export default async function BookPage({ searchParams }: PageProps) {
   const artistIdForQuery = flowConfig.artistId.toLowerCase().trim()
   
   // Primero intentar buscar por user_id (caso más común - viene de booking_flows)
+  // Intentar primero con campos básicos para evitar errores si las columnas de disponibilidad no existen
   let { data: artist, error: artistError } = await supabase
     .from('tattoo_artists')
     .select('id, name, email, commission_percentage')
@@ -74,6 +75,30 @@ export default async function BookPage({ searchParams }: PageProps) {
       .maybeSingle()
     artist = result.data
     artistError = result.error
+  }
+
+  // Obtener información de disponibilidad usando la función SQL
+  let weeklySchedule: Array<{
+    day_of_week: number
+    day_name: string
+    is_available: boolean
+    start_time: string
+    end_time: string
+  }> = []
+
+  if (artist && !artistError) {
+    // Obtener horario semanal usando la función SQL
+    const { data: schedule, error: scheduleError } = await supabase
+      .rpc('get_artist_availability', {
+        p_artist_id: artist.id
+      })
+    
+    if (scheduleError) {
+      console.warn('⚠️ BookPage: No se pudo obtener el horario del artista, usando valores por defecto:', scheduleError.message)
+      // Continuar con schedule vacío, que usará valores por defecto
+    } else if (schedule) {
+      weeklySchedule = schedule
+    }
   }
 
   if (artistError) {
@@ -106,12 +131,13 @@ export default async function BookPage({ searchParams }: PageProps) {
     console.error('Error fetching bookings:', bookingsError)
   }
 
-  // Calcular disponibilidad usando la duración del flujo
+  // Calcular disponibilidad usando la duración del flujo y el horario semanal del artista
   const availability = calculateAvailability(
     today,
     30,
     bookings || [],
-    flowConfig.durationMinutes / 60 // Convertir minutos a horas
+    flowConfig.durationMinutes / 60, // Convertir minutos a horas
+    weeklySchedule // Horario semanal del artista
   )
 
   // Configuración de fianza por defecto (puedes hacerlo dinámico por artista)

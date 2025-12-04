@@ -26,13 +26,26 @@ export default function MonthCalendar({
   // Ajustar para que la semana empiece en lunes (1)
   const adjustedFirstDay = firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1
   
-  // Crear un mapa de fechas disponibles
+  // Crear un mapa de fechas disponibles con información adicional
   const availableDatesMap = new Map(
-    availability.map(day => [day.date, day.slots.filter(slot => slot.available).length > 0])
+    availability.map(day => [
+      day.date, 
+      {
+        hasSlots: day.slots.filter(slot => slot.available).length > 0,
+        isWorkingDay: day.isWorkingDay !== false, // Por defecto true si no está definido
+        isUnavailable: day.isUnavailable === true,
+      }
+    ])
   )
 
   // Generar todos los días del mes
-  const daysInMonth: Array<{ date: Date; isCurrentMonth: boolean; hasAvailability: boolean }> = []
+  const daysInMonth: Array<{ 
+    date: Date
+    isCurrentMonth: boolean
+    hasAvailability: boolean
+    isWorkingDay: boolean
+    isUnavailable: boolean
+  }> = []
   
   // Días del mes anterior (para completar la primera semana)
   for (let i = adjustedFirstDay - 1; i >= 0; i--) {
@@ -42,6 +55,8 @@ export default function MonthCalendar({
       date,
       isCurrentMonth: false,
       hasAvailability: false,
+      isWorkingDay: false,
+      isUnavailable: false,
     })
   }
   
@@ -53,10 +68,17 @@ export default function MonthCalendar({
     const month = String(date.getMonth() + 1).padStart(2, '0')
     const dayStr = String(date.getDate()).padStart(2, '0')
     const dateString = `${year}-${month}-${dayStr}`
+    const dayInfo = availableDatesMap.get(dateString) || {
+      hasSlots: false,
+      isWorkingDay: true,
+      isUnavailable: false,
+    }
     daysInMonth.push({
       date,
       isCurrentMonth: true,
-      hasAvailability: availableDatesMap.get(dateString) || false,
+      hasAvailability: dayInfo.hasSlots,
+      isWorkingDay: dayInfo.isWorkingDay,
+      isUnavailable: dayInfo.isUnavailable,
     })
   }
   
@@ -68,6 +90,8 @@ export default function MonthCalendar({
       date,
       isCurrentMonth: false,
       hasAvailability: false,
+      isWorkingDay: false,
+      isUnavailable: false,
     })
   }
 
@@ -152,7 +176,7 @@ export default function MonthCalendar({
       {/* Grid de días */}
       <div className="grid grid-cols-7 gap-1">
         {daysInMonth.map((dayInfo, index) => {
-          const { date, isCurrentMonth, hasAvailability } = dayInfo
+          const { date, isCurrentMonth, hasAvailability, isWorkingDay, isUnavailable } = dayInfo
           // Crear string de fecha usando componentes locales para evitar problemas de zona horaria
           const year = date.getFullYear()
           const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -161,27 +185,58 @@ export default function MonthCalendar({
           const dayIsToday = isToday(date)
           const dayIsSelected = isSelected(date)
 
+          // Determinar el estilo según el estado del día
+          let buttonClassName = ''
+          let disabled = false
+          
+          if (!isCurrentMonth) {
+            buttonClassName = 'text-gray-300 cursor-not-allowed'
+            disabled = true
+          } else if (!isWorkingDay) {
+            // Día que el artista no trabaja
+            buttonClassName = 'text-gray-300 bg-gray-100 cursor-not-allowed border border-gray-200'
+            disabled = true
+          } else if (isUnavailable) {
+            // Fecha específica marcada como no disponible
+            buttonClassName = 'text-gray-400 bg-red-50 cursor-not-allowed border border-red-200'
+            disabled = true
+          } else if (!hasAvailability) {
+            // Día sin slots disponibles (probablemente ocupado)
+            buttonClassName = 'text-gray-400 bg-gray-50 cursor-not-allowed border border-gray-200'
+            disabled = true
+          } else if (dayIsSelected) {
+            buttonClassName = 'bg-blue-600 text-white shadow-md hover:bg-blue-700'
+          } else if (dayIsToday) {
+            buttonClassName = 'bg-blue-50 text-blue-600 border-2 border-blue-200 hover:bg-blue-100'
+          } else {
+            buttonClassName = 'text-gray-700 bg-white hover:bg-gray-50 hover:border-gray-300 border border-transparent'
+          }
+
           return (
             <button
               key={`${dateString}-${index}`}
               onClick={() => handleDateClick(date, hasAvailability)}
-              disabled={!hasAvailability || !isCurrentMonth}
-              className={`aspect-square p-2 rounded-lg text-sm font-medium transition-all ${
+              disabled={disabled}
+              title={
                 !isCurrentMonth 
-                  ? 'text-gray-300 cursor-not-allowed' 
+                  ? 'Día de otro mes'
+                  : !isWorkingDay
+                  ? 'El artista no trabaja este día'
+                  : isUnavailable
+                  ? 'Fecha no disponible'
                   : !hasAvailability
-                  ? 'text-gray-400 bg-gray-50 cursor-not-allowed'
-                  : dayIsSelected
-                  ? 'bg-blue-600 text-white shadow-md'
-                  : dayIsToday
-                  ? 'bg-blue-50 text-blue-600 border-2 border-blue-200 hover:bg-blue-100'
-                  : 'text-gray-700 bg-white hover:bg-gray-50 hover:border-gray-300 border border-transparent'
-              }`}
+                  ? 'Sin horarios disponibles'
+                  : 'Seleccionar este día'
+              }
+              className={`aspect-square p-2 rounded-lg text-sm font-medium transition-all ${buttonClassName}`}
             >
               <div className="flex flex-col items-center justify-center h-full">
                 <span>{date.getDate()}</span>
                 {dayIsToday && !dayIsSelected && (
                   <span className="text-[10px] mt-0.5">Hoy</span>
+                )}
+                {isUnavailable && isCurrentMonth && (
+                  <span className="text-[8px] mt-0.5 text-red-500">✕</span>
                 )}
               </div>
             </button>
@@ -190,7 +245,7 @@ export default function MonthCalendar({
       </div>
 
       {/* Leyenda */}
-      <div className="mt-4 flex items-center justify-center gap-4 text-xs text-gray-500">
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-xs text-gray-500">
         <div className="flex items-center gap-1.5">
           <div className="w-3 h-3 rounded bg-blue-600"></div>
           <span>Seleccionado</span>
@@ -200,8 +255,16 @@ export default function MonthCalendar({
           <span>Hoy</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <div className="w-3 h-3 rounded bg-gray-50"></div>
-          <span>No disponible</span>
+          <div className="w-3 h-3 rounded bg-white border border-gray-300"></div>
+          <span>Disponible</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <div className="w-3 h-3 rounded bg-gray-100 border border-gray-200"></div>
+          <span>No trabaja</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <div className="w-3 h-3 rounded bg-red-50 border border-red-200"></div>
+          <span>Fecha bloqueada</span>
         </div>
       </div>
     </div>
